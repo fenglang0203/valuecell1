@@ -15,6 +15,30 @@ from valuecell.agents.common.trading.utils import get_exchange_cls, normalize_sy
 from .interfaces import BaseMarketDataSource
 
 
+def _is_exchange_connection_error(exc: BaseException) -> bool:
+    """True if the exception indicates the exchange is unreachable (DNS/network)."""
+    name = type(exc).__name__
+    msg = str(exc)
+    if name == "ExchangeNotAvailable" or "ExchangeNotAvailable" in (getattr(exc, "__module__", "") or ""):
+        return True
+    if name == "ClientConnectorError" or "ClientConnectorError" in (getattr(exc, "__module__", "") or ""):
+        return True
+    if "Cannot connect to host" in msg or "169.254." in msg or "Connect call failed" in msg:
+        return True
+    cause = getattr(exc, "__cause__", None)
+    if cause is not None:
+        return _is_exchange_connection_error(cause)
+    return False
+
+
+def _connection_error_hint(exc: BaseException) -> str:
+    """Suggest checking DNS/VPN/hosts when link-local (169.254) appears."""
+    msg = str(exc)
+    if "169.254" in msg:
+        return " (Tip: 169.254 is link-local; check DNS, /etc/hosts, VPN, or region restrictions for this exchange.)"
+    return ""
+
+
 class SimpleMarketDataSource(BaseMarketDataSource):
     """Generates synthetic candle data for each symbol or fetches via ccxt.pro.
 
@@ -61,7 +85,9 @@ class SimpleMarketDataSource(BaseMarketDataSource):
         async def _fetch_and_process(symbol: str) -> List[Candle]:
             # instantiate exchange class by name (e.g., ccxtpro.kraken)
             exchange_cls = get_exchange_cls(self._exchange_id)
-            exchange = exchange_cls({"newUpdates": False})
+            exchange = exchange_cls(
+                {"newUpdates": False, "aiohttp_trust_env": True}
+            )
 
             symbol_candles: List[Candle] = []
             normalized_symbol = self._normalize_symbol(symbol)
@@ -101,13 +127,15 @@ class SimpleMarketDataSource(BaseMarketDataSource):
                     )
                 return symbol_candles
             except Exception as exc:
+                hint = _connection_error_hint(exc) if _is_exchange_connection_error(exc) else ""
                 logger.warning(
-                    "Failed to fetch candles for {} (normalized: {}) from {}, data interval is {}, return empty candles. Error: {}",
+                    "Failed to fetch candles for {} (normalized: {}) from {}, data interval is {}, return empty candles. Error: {}{}",
                     symbol,
                     normalized_symbol,
                     self._exchange_id,
                     interval,
                     exc,
+                    hint,
                 )
                 return []
 
@@ -207,7 +235,10 @@ class SimpleMarketDataSource(BaseMarketDataSource):
         snapshot = defaultdict(dict)
 
         exchange_cls = get_exchange_cls(self._exchange_id)
-        exchange = exchange_cls({"newUpdates": False})
+        exchange = exchange_cls(
+            {"newUpdates": False, "aiohttp_trust_env": True}
+        )
+        connection_error_logged = False
         try:
             for symbol in symbols:
                 sym = normalize_symbol(symbol)
@@ -220,7 +251,7 @@ class SimpleMarketDataSource(BaseMarketDataSource):
                         oi = await exchange.fetch_open_interest(sym)
                         snapshot[symbol]["open_interest"] = oi
                     except Exception:
-                        logger.exception(
+                        logger.warning(
                             "Failed to fetch open interest for {} at {}",
                             symbol,
                             self._exchange_id,
@@ -230,23 +261,34 @@ class SimpleMarketDataSource(BaseMarketDataSource):
                         fr = await exchange.fetch_funding_rate(sym)
                         snapshot[symbol]["funding_rate"] = fr
                     except Exception:
-                        logger.exception(
+                        logger.warning(
                             "Failed to fetch funding rate for {} at {}",
                             symbol,
                             self._exchange_id,
                         )
-                    logger.debug(f"Fetch market snapshot for {sym} data: {snapshot}")
-                except Exception:
-                    logger.exception(
-                        "Failed to fetch market snapshot for {} at {}",
+                    logger.debug("Fetch market snapshot for {} data: {}", sym, snapshot)
+                except Exception as exc:
+                    if _is_exchange_connection_error(exc) and not connection_error_logged:
+                        connection_error_logged = True
+                        hint = _connection_error_hint(exc)
+                        logger.warning(
+                            "Exchange {} unreachable (connection/DNS). Returning empty market snapshot. Error: {}{}",
+                            self._exchange_id,
+                            exc,
+                            hint,
+                        )
+                        break
+                    logger.warning(
+                        "Failed to fetch market snapshot for {} at {}: {}",
                         symbol,
                         self._exchange_id,
+                        exc,
                     )
         finally:
             try:
                 await exchange.close()
             except Exception:
-                logger.exception(
+                logger.warning(
                     "Failed to close exchange connection for {}",
                     self._exchange_id,
                 )

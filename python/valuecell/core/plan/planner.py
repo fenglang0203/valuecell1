@@ -269,6 +269,9 @@ class ExecutionPlanner:
             logger.info(f"Planner needs user guidance: {guidance_message}")
             return [], guidance_message  # Return empty task list with guidance
 
+        # When proceeding with tasks, do not surface planner's "reason" to the user
+        guidance_message = None
+
         planable_cards = self.agent_connections.get_planable_agent_cards()
         planable_agent_names = set(planable_cards.keys())
         invalid_agents = {

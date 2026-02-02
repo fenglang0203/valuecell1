@@ -841,8 +841,15 @@ class ModelFactory:
         is_valid, error_msg = self.config_manager.validate_provider(provider)
 
         if not is_valid:
-            # If configured provider is not available, use primary provider instead
+            # If configured provider is not available, try primary provider as fallback
             fallback_provider = self.config_manager.primary_provider
+            fallback_valid, _ = self.config_manager.validate_provider(
+                fallback_provider
+            )
+            if not fallback_valid:
+                # Fallback would also fail; raise error for configured provider
+                # so user fixes the right API key (e.g. DASHSCOPE_API_KEY)
+                raise ValueError(f"Provider validation failed: {error_msg}")
             logger.warning(
                 f"Configured provider '{provider}' for agent '{agent_name}' is not available: {error_msg}. "
                 f"Falling back to primary provider: {fallback_provider}"

@@ -19,7 +19,7 @@ models:
   # Primary model for news analysis, summarization, and query processing
   primary:
     model_id: "qwen/qwen3-max"
-    provider: "openrouter"  # Must explicitly specify provider (not null)
+    provider: "dashscope"  # Must explicitly specify provider (not null)
 
     # Provider-specific model mappings for fallback
     # Used when primary provider fails and fallback is attempted
@@ -34,8 +34,8 @@ models:
   # Web search model for real-time information gathering
   # Uses specialized models optimized for web search and real-time data
   search:
-    model_id: "perplexity/sonar"
-    provider: "openrouter"
+    model_id: "qwen/qwen3-max"
+    provider: "dashscope"
 
     # Provider-specific search model mappings
     provider_models:

@@ -246,31 +246,40 @@ async def web_search(query: str) -> str:
     """Search web for the given query and return a summary of the top results.
 
     This function uses the centralized configuration system to create model instances.
-    It supports multiple search providers:
-    - Google (Gemini with search enabled) - when WEB_SEARCH_PROVIDER=google and GOOGLE_API_KEY is set
-    - Perplexity (via OpenRouter) - default fallback
-
-    Args:
-        query: The search query string.
-
-    Returns:
-        A summary of the top search results.
+    Provider order: Google (search grounding) if configured, then OpenRouter (Perplexity),
+    then DashScope, then Research Agent's configured model (e.g. DashScope).
     """
-    from valuecell.utils.model import create_model_with_provider
 
-    # Check which provider to use based on environment configuration
+    from valuecell.utils.model import create_model_for_agent, create_model_with_provider
+
+    # 1) Google Gemini with search grounding when configured
     if os.getenv("WEB_SEARCH_PROVIDER", "google").lower() == "google" and os.getenv(
         "GOOGLE_API_KEY"
     ):
         return await _web_search_google(query)
 
-    # Use Perplexity Sonar via OpenRouter for web search
-    # Perplexity models are optimized for web search and real-time information
-    model = create_model_with_provider(
-        provider="openrouter",
-        model_id="perplexity/sonar",
-        max_tokens=None,
-    )
+    # 2) OpenRouter (Perplexity Sonar) only when API key is set
+    if os.getenv("OPENROUTER_API_KEY"):
+        model = create_model_with_provider(
+            provider="openrouter",
+            model_id="perplexity/sonar",
+            max_tokens=None,
+        )
+        response = await Agent(model=model).arun(query)
+        return response.content
+
+    # 3) DashScope when API key is set (no search grounding; LLM answers from knowledge)
+    if os.getenv("DASHSCOPE_API_KEY"):
+        model = create_model_with_provider(
+            provider="dashscope",
+            model_id=os.getenv("WEB_SEARCH_MODEL_ID", "qwen3-max"),
+            max_tokens=None,
+        )
+        response = await Agent(model=model).arun(query)
+        return response.content
+
+    # 4) Use Research Agent's configured model (same provider as research agent)
+    model = create_model_for_agent("research_agent")
     response = await Agent(model=model).arun(query)
     return response.content
 

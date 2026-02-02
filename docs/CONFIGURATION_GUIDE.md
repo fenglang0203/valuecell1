@@ -511,6 +511,10 @@ models:
 | `OKX_MARGIN_MODE`        | `cash`  | Trading mode passed to OKX (`cash`, `cross`, `isolated`).          |
 | `OKX_USE_SERVER_TIME`    | `false` | Enable to sync with OKX server time for order stamping.            |
 
+**OKX connection failures**: If logs show "Exchange okx unreachable" or "Connect call failed ('169.254.x.x', 443)", the app cannot reach OKX (often DNS or network). Check: (1) `ping www.okx.com` and `nslookup www.okx.com` — if the IP is in the 169.254.x.x range, fix DNS or `/etc/hosts`; (2) VPN or corporate proxy blocking the exchange; (3) regional restrictions. The strategy will continue with empty market data and may return no trades until connectivity is restored.
+
+**Using VPN (e.g. Feilian/飞联)**: If Postman or the browser can reach OKX but the Python app times out, the app is not using the same proxy. Set `HTTPS_PROXY` (or `HTTP_PROXY`) to your VPN’s proxy URL before starting the app (e.g. `export HTTPS_PROXY=http://127.0.0.1:7890`). The app uses `aiohttp_trust_env`, so it will then use that proxy for OKX requests. You can confirm with: `cd python && uv run python scripts/check_okx_connectivity.py`.
+
 > [!IMPORTANT]
 > Keep `OKX_ALLOW_LIVE_TRADING=false` until strategies are validated on the OKX paper environment. Treat API secrets as production credentials and store them in a secure vault.
 

@@ -8,13 +8,15 @@ enabled: true
 # Priority: Environment Variables > .env > YAML
 models:
   # Primary model for reasoning and generation
+  # Use Dashscope (Qwen) - set DASHSCOPE_API_KEY in .env
   primary:
-    model_id: "google/gemini-2.5-flash"
-    provider: "openrouter"
+    model_id: "qwen3-max"
+    provider: "dashscope"
     # Provider-specific model mappings for fallback
     provider_models:
       siliconflow: "Qwen/Qwen3-235B-A22B-Thinking-2507"
       google: "gemini-2.5-flash"
+      openrouter: "google/gemini-2.5-flash"
     parameters:
       # temperature: 0.7
       # max_tokens: 8192
